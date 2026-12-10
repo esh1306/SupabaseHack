@@ -15,8 +15,7 @@ const BASE = (import.meta as any).env?.BASE_URL ?? '/';
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
 function faceSrcs(f: FighterCfg) {
-  const first = f.name.split(' ')[0].toLowerCase();
-  return [...new Set([f.id, first])].map((n) => `${BASE}faces/${n}.png`);
+  return [`${BASE}chars/${f.id}.png`, `${BASE}faces/${f.id}.png`];
 }
 function faceHTML(f: FighterCfg, cls = '') {
   const srcs = faceSrcs(f);
@@ -106,7 +105,7 @@ export class Menu {
   onFight: (r: FightReq) => void;
   screen = '';
   game: GameMode = 'ai';
-  c1 = 0; c2 = 5; stage = 0; diff = 1;
+  c1 = 0; c2 = FIGHTERS.length - 1; stage = 0; diff = 1;
   slot: 'p1' | 'p2' = 'p1';
   p2Chosen = false; p1Chosen = false;
   rankings: { name: string; wins: number }[] = [];
@@ -175,9 +174,17 @@ export class Menu {
   // ---------- screens ----------
   title() {
     this.screen = 'title';
-    const faces = FIGHTERS.map((f, i) => `<div class="tface" style="--d:${i * 0.08}s">${faceHTML(f)}<span>${esc(f.name.split(' ')[0])}</span></div>`).join('');
-    const ranks = this.rankings.length
-      ? this.rankings.slice(0, 6).map((r, i) => `<li><b>${i + 1}</b><span>${esc(r.name)}</span><em>${r.wins} W</em></li>`).join('')
+    const faces = FIGHTERS.map((f, i) => `<div class="tface" style="--d:${i * 0.08}s">${faceHTML(f)}<span>${esc(f.name)}</span></div>`).join('');
+    // legacy rows may carry old roster names: alias to current names, drop fighters no longer in the roster
+    const alias: Record<string, string> = { 'ELON HUSK': 'SINKLON', 'SAM ALTMODE': 'SALTMAN', 'JENSEN LEATHERHUANG': 'JACKET JEN' };
+    const agg = new Map<string, number>();
+    for (const r of this.rankings) {
+      const n = alias[r.name] ?? r.name;
+      if (FIGHTERS.some((f) => f.name === n)) agg.set(n, (agg.get(n) ?? 0) + Number(r.wins || 0));
+    }
+    const rows = [...agg.entries()].map(([name, wins]) => ({ name, wins })).sort((a, b) => b.wins - a.wins);
+    const ranks = rows.length
+      ? rows.slice(0, 6).map((r, i) => `<li><b>${i + 1}</b><span>${esc(r.name)}</span><em>${r.wins} W</em></li>`).join('')
       : `<li class="empty">Rankings offline. Like the metaverse.</li>`;
     const crowd = this.arenaCode && this.qr ? `<div class="crowdbox"><div class="qrslot"></div><div><b>CROWD MODE</b><br>SCAN TO THROW TOMATOES<br><span>ARENA ${esc(this.arenaCode)}</span></div></div>` : '';
     this.frame(`
@@ -244,7 +251,7 @@ export class Menu {
     const card = (i: number, label: string, side: string, active: boolean) => {
       const f = FIGHTERS[i];
       return `<div class="card ${side} ${active ? 'active' : ''} nav" data-act="slot" data-slot="${side}" style="--acc:${f.accent}">
-        <div class="clabel">${label}</div>${faceHTML(f, 'big')}
+        <div class="clabel">${label}</div>${faceHTML(f, 'full')}
         <div class="cname">${esc(f.name)}</div><div class="cteam">${esc(f.title)}</div>
         <div class="csuper"><b>SUPER:</b> ${esc(f.superName)}</div>
         <div class="cquote">“${esc(f.introLine)}”</div></div>`;
