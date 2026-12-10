@@ -89,6 +89,7 @@ class Rig {
   head!: THREE.Mesh;
   headBone: THREE.Object3D | null = null;
   wob = 0; wobV = 0;
+  claws: THREE.Group[] = [];
   mats: THREE.MeshStandardMaterial[] = [];
   flashCol = new THREE.Color(0, 0, 0);
   cfg: FighterCfg;
@@ -109,7 +110,7 @@ class Rig {
 
   buildRobot() {
     const model = skeletonClone(robotProto!.scene) as THREE.Group;
-    const targetH = 2.2;
+    const targetH = 2.1;
     const s = targetH / robotProto!.height;
     model.scale.setScalar(s);
     const outfit = hex(this.cfg.outfit), accent = hex(this.cfg.accent);
@@ -121,12 +122,13 @@ class Rig {
         const mat = src.clone();
         const n = (mat.name || '').toLowerCase();
         if (n.includes('main') || n.includes('body')) {
-          mat.color.copy(outfit);
-          mat.roughness = this.cfg.look.leather ? 0.12 : 0.5;
+          mat.color.copy(outfit).lerp(new THREE.Color(1, 1, 1), 0.12); // lighten so bodies read
+          mat.roughness = this.cfg.look.leather ? 0.12 : 0.45;
           mat.metalness = this.cfg.look.leather ? 0.6 : 0.25;
-          mat.envMapIntensity = this.cfg.look.leather ? 2.0 : 1.0;
+          mat.envMapIntensity = this.cfg.look.leather ? 2.0 : 1.2;
         } else if (n.includes('grey') || n.includes('second')) {
-          mat.color.copy(accent).lerp(new THREE.Color(1, 1, 1), 0.15);
+          mat.color.copy(accent).lerp(new THREE.Color(1, 1, 1), 0.3);
+          mat.envMapIntensity = 1.2;
         }
         this.mats.push(mat);
         m.material = mat;
@@ -181,7 +183,8 @@ class Rig {
           gl_FragColor = vec4(c.rgb, a);
         }`,
     });
-    this.head = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), mat);
+    this.head = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), mat);
+    this.head.renderOrder = 5;
     this.group.add(this.head);
     // real photo face + expression variants if present (try id then first name)
     const first = this.cfg.name.split(' ')[0].toLowerCase();
@@ -204,20 +207,30 @@ class Rig {
   buildProp() {
     const g = this.group;
     switch (this.cfg.id) {
-      case 'jensen': { // crab claws on hands
-        const claw = () => {
-          const m = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.5, 8),
-            new THREE.MeshStandardMaterial({ color: 0xff4400, roughness: 0.35 }));
-          m.rotation.z = -Math.PI / 2;
-          const grp = new THREE.Group(); grp.add(m);
-          const m2 = m.clone(); m2.scale.set(0.6, 0.6, 0.6); m2.position.y = 0.14; m2.rotation.z = -1.9;
-          grp.add(m2); return grp;
-        };
+      case 'jensen': { // crab claws: forearm + two bent pincer halves forming a V
+        this.claws = [];
+        const mat = new THREE.MeshStandardMaterial({ color: 0xff3300, roughness: 0.25, metalness: 0.15, emissive: 0x551100, emissiveIntensity: 0.6 });
         for (const side of ['HandL', 'HandR']) {
+          const claw = new THREE.Group();
+          const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 0.42, 8), mat);
+          arm.rotation.z = -Math.PI / 2; arm.position.x = 0.18;
+          const palm = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), mat);
+          palm.position.x = 0.42; palm.scale.set(1.1, 0.9, 0.9);
+          const mkPincer = (up: boolean) => {
+            const p = new THREE.Group(); p.position.set(0.48, up ? 0.06 : -0.06, 0);
+            const base = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.3, 8), mat);
+            base.rotation.z = -Math.PI / 2 + (up ? -0.4 : 0.4); base.position.set(0.1, up ? 0.04 : -0.04, 0);
+            const tip = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.3, 8), mat);
+            tip.rotation.z = -Math.PI / 2 + (up ? 0.45 : -0.45); tip.position.set(0.28, up ? 0.12 : -0.12, 0);
+            p.add(base, tip); return p;
+          };
+          const top = mkPincer(true), bot = mkPincer(false);
+          claw.add(arm, palm, top, bot);
+          claw.userData = { top, bot };
           const bone = this.findBone(side);
-          const c = claw();
-          if (bone) { c.position.set(0.1, 0, 0); bone.add(c); }
-          else { c.position.set(side === 'HandL' ? -0.5 : 0.5, 1.1, 0); g.add(c); }
+          if (bone) { claw.position.set(0.05, 0, 0); bone.add(claw); }
+          else { claw.position.set(side === 'HandL' ? -0.55 : 0.55, 1.0, 0.1); g.add(claw); }
+          this.claws.push(claw);
         }
         break;
       }
@@ -253,7 +266,8 @@ class Rig {
         const nose = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.3, 10),
           new THREE.MeshStandardMaterial({ color: 0xe33229 }));
         nose.position.y = 0.5; grp.add(body, nose);
-        grp.position.set(-0.15, 1.6, -0.42); grp.rotation.z = 0.12;
+        grp.scale.setScalar(1.4);
+        grp.position.set(-0.2, 1.7, -0.45); grp.rotation.z = 0.12;
         g.add(grp);
         break;
       }
@@ -319,6 +333,16 @@ class Rig {
     else this.play('Idle', 0.2, 1);
 
     this.group.rotation.z = THREE.MathUtils.lerp(this.group.rotation.z, lean, 0.25);
+    // bow during Jensen's GPU super (target bows to the GPU)
+    const bowT = (f as any).cineBow ? 0.95 : 0;
+    this.group.rotation.x = THREE.MathUtils.lerp(this.group.rotation.x, bowT, 0.08);
+    // claw pinch anim on attacks
+    const pinch = (st === 'attack' && (f.moveKind === 'punch' || f.moveKind === 'grab' || f.moveKind === 'special'))
+      ? Math.sin((f.movePhase ?? 0) * Math.PI) * 0.55 : 0;
+    for (const c of this.claws) {
+      c.userData.top.rotation.z = pinch * 0.5;
+      c.userData.bot.rotation.z = -pinch * 0.5;
+    }
     // emissive decay
     for (const m of this.mats) m.emissiveIntensity *= 0.86;
     // head sprite position + wobble spring
@@ -326,13 +350,13 @@ class Rig {
     if (this.headBone) this.headBone.getWorldPosition(hp);
     else hp.set(this.group.position.x, this.group.position.y + 1.8, this.group.position.z);
     this.group.worldToLocal(hp);
-    // wobble spring
-    const target = f.state === 'hit' || f.state === 'down' ? 1.7 : 1.35;
+    // wobble spring — head sits ON the neck, not over the torso
+    const target = f.state === 'hit' || f.state === 'down' ? 1.2 : 1.0;
     this.wobV += (target - this.head.scale.x) * 12 * dt;
     this.wobV *= 0.9;
     const s = this.head.scale.x + this.wobV;
     this.head.scale.set(s, s, 1);
-    this.head.position.set(hp.x + Math.sin(this.t * 2.5) * 0.03, hp.y + 0.15 + Math.sin(this.t * 3) * 0.04, hp.z + 0.05);
+    this.head.position.set(hp.x + Math.sin(this.t * 2.5) * 0.03, hp.y + 0.5 + Math.sin(this.t * 3) * 0.04, hp.z + 0.12);
     // billboard toward camera
     const gq = new THREE.Quaternion();
     this.group.getWorldQuaternion(gq);
@@ -472,24 +496,24 @@ export class Render3D {
     this.scene.fog = new THREE.Fog(NAVY, 14, 30);
     this.scene.background = new THREE.Color(NAVY);
 
-    // ---- wet floor strip ----
+    // ---- wet floor strip (dark, no blowout) ----
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x06070c, roughness: 0.12, metalness: 0.55, envMapIntensity: 1.6,
+      color: 0x03050a, roughness: 0.25, metalness: 0.5, envMapIntensity: 1.0,
     });
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(26, 10), floorMat);
     floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
     this.scene.add(floor);
-    // neon edge strips (fake neon reflections on wet floor)
-    const strip = (x: number, z: number, w: number, col: number) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.04, 0.05),
-        new THREE.MeshStandardMaterial({ color: 0x000000, emissive: col, emissiveIntensity: 3 }));
-      m.position.set(x, 0.03, z); this.scene.add(m);
+    // neon edge strips
+    const strip = (x: number, z: number, w: number, col: number, intensity = 2.2, thick = 0.05) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.03, thick),
+        new THREE.MeshStandardMaterial({ color: 0x000000, emissive: col, emissiveIntensity: intensity }));
+      m.position.set(x, 0.02, z); this.scene.add(m);
     };
-    strip(0, -3.4, 22, MAGENTA);   // back edge neon
-    strip(0, 2.2, 22, CYAN);       // front edge neon
-    // fighter ring glow
-    const ring = new THREE.Mesh(new THREE.RingGeometry(3.0, 3.08, 64),
-      new THREE.MeshBasicMaterial({ color: MAGENTA, transparent: true, opacity: 0.6 }));
+    strip(0, -3.4, 22, MAGENTA, 2.6);       // back edge neon
+    strip(0, 2.4, 22, CYAN, 0.9, 0.03);     // thin dim front edge
+    // fighter ring glow — subtle
+    const ring = new THREE.Mesh(new THREE.RingGeometry(3.0, 3.05, 64),
+      new THREE.MeshBasicMaterial({ color: MAGENTA, transparent: true, opacity: 0.28 }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02;
     this.scene.add(ring);
 
@@ -511,22 +535,15 @@ export class Render3D {
       const bld = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.6), wallMat);
       bld.position.set(-10.5 + i * 1.9, h / 2, -6.5 - (i % 3) * 0.9);
       this.scene.add(bld);
-      // scattered neon window strips on the buildings
-      if (i % 2 === 0) {
-        const neon = new THREE.Mesh(new THREE.BoxGeometry(w * 0.7, 0.08, 0.05),
-          new THREE.MeshStandardMaterial({ color: 0, emissive: i % 4 === 0 ? MAGENTA : CYAN, emissiveIntensity: 2.4 }));
-        neon.position.set(bld.position.x, 1 + ((i * 13) % 40) / 10, bld.position.z + 0.34);
-        this.scene.add(neon);
-      }
     }
-    // LED billboard
-    this.led = new LedScreen('SILICON SMACKDOWN', c1.accent);
-    this.led.mesh.scale.setScalar(0.78);
-    this.led.mesh.position.set(0, 4.1, -5.6);
+    // LED billboard — kept below HUD height
+    this.led = new LedScreen('GTC LIVE', c1.accent);
+    this.led.mesh.scale.setScalar(0.6);
+    this.led.mesh.position.set(0, 3.55, -5.6);
     this.scene.add(this.led.mesh);
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(11.4, 3.2, 0.15),
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(8.9, 2.6, 0.15),
       new THREE.MeshStandardMaterial({ color: 0x05060a, roughness: 0.4, metalness: 0.7 }));
-    frame.position.set(0, 4.1, -5.75); this.scene.add(frame);
+    frame.position.set(0, 3.55, -5.75); this.scene.add(frame);
     // GPU-green holo side billboards
     for (const bx of [-6.5, 6.5]) {
       const holo = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 2.4),
@@ -640,10 +657,13 @@ export class Render3D {
       const { mesh, seeds } = this.crowd;
       const dummy = new THREE.Object3D();
       const hype = Math.min(1, (fight.hype[0] + fight.hype[1]) / 80 + 0.3);
+      const gpuBow = fight.cine?.kind === 'super' && fight.cine.owner.cfg.id === 'jensen'
+        && fight.cine.t > 60 && fight.cine.t < 165;
       for (let i = 0; i < seeds.length; i++) {
         mesh.getMatrixAt(i, dummy.matrix);
         dummy.matrix.decompose(dummy.position, dummy.quaternion, dummy.scale);
         dummy.position.y = 0.5 + Math.abs(Math.sin(t * (2 + hype * 4) + seeds[i])) * 0.22 * hype;
+        dummy.rotation.z = gpuBow ? (dummy.position.x < 0 ? -0.5 : 0.5) : 0;
         dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
       }
@@ -671,18 +691,23 @@ export class Render3D {
     const mid = (fight.f1.x + fight.f2.x) / 2;
     const sep = Math.abs(fight.f1.x - fight.f2.x);
     const mx = worldX(mid);
-    const targetZ = THREE.MathUtils.clamp(4.0 + sep / 100 * 0.55, 4.2, 7.0);
+    // distance computed from fighter total height (body ~2.1 + head ~1.2 top ≈ 2.9)
+    // → full figure ≈ 55% of screen height; also fit horizontal separation
+    const halfFov = Math.tan(THREE.MathUtils.degToRad(this.baseFov) / 2);
+    const needH = (2.9 / 0.55) / (2 * halfFov);
+    const needW = (sep / 100 / 2 + 1.5) / (halfFov * this.camera.aspect);
+    const targetZ = THREE.MathUtils.clamp(Math.max(needH, needW), 4.8, 8.5);
     this.camZ += (targetZ - this.camZ) * 0.06;
     const shx = (Math.random() - 0.5) * fight.shake * 0.012;
     const shy = (Math.random() - 0.5) * fight.shake * 0.012;
     let fovT = this.baseFov;
     let zMul = 1;
-    if (fight.cine) { fovT = 42; zMul = 0.85; }
-    if (fight.koStamp > 0) { fovT = 40; zMul = 0.7; }
+    if (fight.cine) { fovT = 42; zMul = 0.9; }
+    if (fight.koStamp > 0) { fovT = 40; zMul = 0.75; }
     this.camera.fov += (fovT - this.camera.fov) * 0.08;
     this.camera.updateProjectionMatrix();
-    this.camera.position.set(mx + shx, 1.45 + shy, this.camZ * zMul);
-    this.camera.lookAt(mx, 1.0, 0);
+    this.camera.position.set(mx + shx, 1.5 + shy, this.camZ * zMul);
+    this.camera.lookAt(mx, 1.15, 0);
 
     this.composer.render();
   }

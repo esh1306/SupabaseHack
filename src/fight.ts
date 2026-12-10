@@ -42,6 +42,7 @@ export class Fighter {
   bombUsed = false; bombReady = false; readyFlash = 0;
   rounds = 0;
   hitFlash = 0;
+  cineBow = false;
   squashT = 0;
   speech: string | null = null; speechT = 0;
   // AI
@@ -129,8 +130,8 @@ export class Fight {
   lastHitBy: { f: Fighter | null; move: string; viaBomb: boolean } = { f: null, move: '', viaBomb: false };
 
   constructor(c1: FighterCfg, c2: FighterCfg, stage: StageCfg, mode: 'cpu' | 'local', diff: Diff, arena: Arena | null, ticker: { push: (s: string) => void }, qr: HTMLCanvasElement | null) {
-    this.f1 = new Fighter(c1, 380, 1);
-    this.f2 = new Fighter(c2, 900, -1);
+    this.f1 = new Fighter(c1, 420, 1);
+    this.f2 = new Fighter(c2, 860, -1);
     this.stage = stage; this.mode = mode; this.diff = diff;
     this.arena = arena; this.ticker = ticker; this.qrCanvas = qr;
     this.f1.state = 'intro'; this.f2.state = 'intro';
@@ -242,7 +243,7 @@ export class Fight {
             }
           } else {
             this.round++; this.timer = 60 * 60; this.phase = 'intro'; this.phaseT = 140;
-            f1.resetRound(380, 1); f2.resetRound(900, -1);
+            f1.resetRound(420, 1); f2.resetRound(860, -1);
             f1.state = 'intro'; f2.state = 'intro';
             sfx.round();
           }
@@ -515,6 +516,8 @@ export class Fight {
     const c = this.cine!;
     c.t++;
     const { owner, target } = c;
+    // Jensen super: target (and the crowd) bow to the descending GPU
+    target.cineBow = c.kind === 'super' && owner.cfg.id === 'jensen' && c.t > 60 && c.t < 165;
     const dmgAt = c.kind === 'super' ? 150 : 200;
     if (!c.applied && c.t >= dmgAt) {
       c.applied = true;
@@ -532,6 +535,7 @@ export class Fight {
       else { target.state = 'down'; target.stateT = 50; target.vy = -6; target.onGround = false; }
     }
     if (c.t >= c.dur) {
+      target.cineBow = false;
       owner.state = 'idle'; owner.stateT = 0;
       if (target.hp > 0 && target.state === 'cinematic') { target.state = 'idle'; }
       if (target.hp <= 0) target.state = 'ko';
@@ -1024,22 +1028,31 @@ export class Fight {
         break;
       }
       case 'jensen': {
-        // GPU rain + stock chart
-        for (let i = 0; i < 8; i++) {
-          const gy = ((c.t * 3 + i * 90) % 700) - 50, gx = 140 + i * 150;
-          ctx.fillStyle = '#1c1c1c'; ctx.fillRect(gx, gy, 50, 24);
-          ctx.fillStyle = '#76b900'; ctx.fillRect(gx, gy, 50, 6);
+        // THE MORE YOU BUY, THE MORE YOU SAVE — a holy GPU descends, everyone bows
+        if (c.t === 50) sfx.choir();
+        if (c.t > 45) {
+          // heavenly beam
+          const bw = 130 + Math.sin(t * 3) * 12;
+          const beam = ctx.createLinearGradient(0, 0, 0, 720);
+          beam.addColorStop(0, 'rgba(255,255,225,.7)'); beam.addColorStop(1, 'rgba(255,255,225,0)');
+          ctx.fillStyle = beam;
+          ctx.beginPath(); ctx.moveTo(tx - bw / 2, 0); ctx.lineTo(tx + bw / 2, 0);
+          ctx.lineTo(tx + bw * 1.7, 720); ctx.lineTo(tx - bw * 1.7, 720); ctx.fill();
         }
-        if (c.t > 60) { // chart line
-          ctx.strokeStyle = '#76b900'; ctx.lineWidth = 8; ctx.beginPath();
-          ctx.moveTo(60, 560);
-          for (let x = 60; x < Math.min(1220, 60 + (c.t - 60) * 14); x += 40) {
-            const yy = 560 - (x - 60) * 0.45 - Math.sin(x * 0.05) * 20;
-            ctx.lineTo(x, yy);
-          }
-          ctx.stroke();
+        if (c.t > 55 && c.t < 150) { // slow holy descent
+          const prog = Math.min(1, (c.t - 55) / 90);
+          const gy = -200 + prog * prog * (ty - 400 + 200);
+          this.drawGPU(ctx, tx, gy, t);
+          if (c.t > 70) this.bigText(ctx, 'EVERYONE BOWS TO THE GPU', W / 2, 640);
         }
-        if (c.t > 150) this.explosion(ctx, tx, ty - 60, (c.t - 150) / 30);
+        if (c.t >= 145) { // SLAM
+          this.drawGPU(ctx, tx, ty - 95, t);
+          this.explosion(ctx, tx, ty - 60, Math.min(1, (c.t - 145) / 25));
+          this.bigText(ctx, 'THE MORE YOU BUY, THE MORE YOU SAVE', W / 2, 560);
+          ctx.font = '30px Bangers, Impact'; ctx.textAlign = 'center';
+          ctx.fillStyle = '#76b900'; ctx.strokeStyle = '#000'; ctx.lineWidth = 5;
+          ctx.strokeText('NVDA +∞%', W / 2, 610); ctx.fillText('NVDA +∞%', W / 2, 610);
+        }
         break;
       }
     }
@@ -1157,6 +1170,35 @@ export class Fight {
       }
       this.stampText(ctx, 'SCANDAL!', W / 2, 120, 70, '#ff4040');
     }
+  }
+
+  drawGPU(ctx: CanvasRenderingContext2D, x: number, y: number, t: number) {
+    ctx.save(); ctx.translate(x, y);
+    // glow
+    const g = ctx.createRadialGradient(0, 0, 20, 0, 0, 200);
+    g.addColorStop(0, 'rgba(118,185,0,.5)'); g.addColorStop(1, 'rgba(118,185,0,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 200, 0, Math.PI * 2); ctx.fill();
+    // card body
+    ctx.fillStyle = '#101014'; ctx.strokeStyle = '#c8a020'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.roundRect(-150, -60, 300, 120, 12); ctx.fill(); ctx.stroke();
+    // gold edge + green accent
+    ctx.fillStyle = '#c8a020'; ctx.fillRect(-150, -60, 300, 10);
+    ctx.fillStyle = '#76b900'; ctx.fillRect(-150, 44, 300, 16);
+    // three spinning fans
+    for (let i = -1; i <= 1; i++) {
+      const fx = i * 88;
+      ctx.fillStyle = '#05050a'; ctx.beginPath(); ctx.arc(fx, -5, 36, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#333'; ctx.lineWidth = 3; ctx.stroke();
+      ctx.strokeStyle = '#76b900'; ctx.lineWidth = 4;
+      for (let b = 0; b < 4; b++) {
+        const a = t * 9 + b * Math.PI / 2 + i;
+        ctx.beginPath(); ctx.moveTo(fx, -5);
+        ctx.lineTo(fx + Math.cos(a) * 30, -5 + Math.sin(a) * 30); ctx.stroke();
+      }
+    }
+    ctx.font = '20px Bangers, Impact'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
+    ctx.fillText('RTX 9090 — $49,999', 0, 56);
+    ctx.restore();
   }
 
   drawRocket(ctx: CanvasRenderingContext2D, x: number, y: number, rot: number) {

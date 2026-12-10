@@ -58,4 +58,5 @@ export const sfx = {
   splash(){ const t = ctx().currentTime; noise(t, 0.4, 0.4, 900); },
   drum()  { const t = ctx().currentTime; for (let i = 0; i < 6; i++) { osc('sine', 120, 60, t + i * 0.14, 0.1, 0.3); noise(t + i * 0.14, 0.05, 0.2, 800); } },
   stamp() { const t = ctx().currentTime; osc('sine', 140, 45, t, 0.3, 0.7); noise(t, 0.12, 0.5, 700); },
+  choir() { const t = ctx().currentTime; for (const [f, v] of [[220, .18], [277, .14], [330, .14], [440, .1]] as const) osc('sine', f, f * 1.002, t, 1.6, v); osc('sine', 110, 110, t, 1.8, 0.14); },
 };
